@@ -68,10 +68,51 @@ int ds_stage_dev_node(const char *staging, const char *dev_dir, const char *rel,
   return 0;
 }
 
+static void setup_vendor_dsp(const char *rootfs) {
+  const char *src = "/vendor/dsp";
+  struct stat st;
+  if (lstat(src, &st) < 0 || !S_ISDIR(st.st_mode))
+    return;
+
+  /* bind_mount() checks the leaf. Pin its parent too, so a guest symlink
+   * cannot redirect either the bind or the read-only remount. */
+  const int flags = O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+  int root_fd = open(rootfs, flags);
+  int vendor_fd = -1;
+  if (root_fd >= 0 &&
+      (mkdirat(root_fd, "vendor", 0755) == 0 || errno == EEXIST))
+    vendor_fd = openat(root_fd, "vendor", flags);
+  if (root_fd >= 0)
+    close(root_fd);
+  if (vendor_fd < 0) {
+    ds_warn("[GPU] Failed to prepare /vendor: %s", strerror(errno));
+    return;
+  }
+
+  char target[64];
+  snprintf(target, sizeof(target), "/proc/self/fd/%d/dsp", vendor_fd);
+  if (bind_mount(src, target) < 0) {
+    ds_warn("[GPU] Failed to bind %s: %s", src, strerror(errno));
+  } else if (mount(NULL, target, NULL,
+                   MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV,
+                   NULL) < 0) {
+    ds_warn("[GPU] Failed to remount %s read-only: %s", src, strerror(errno));
+    if (umount2(target, MNT_DETACH) < 0)
+      ds_warn("[GPU] Failed to detach %s: %s", src, strerror(errno));
+  } else {
+    ds_log("[GPU] Mounted %s read-only", src);
+  }
+  close(vendor_fd);
+}
+
 /* /dev setup */
 
 int setup_dev(const char *rootfs, int hw_access, int gpu_mode, int allow_vts,
               int unprivileged) {
+  int mirror = hw_access || gpu_mode;
+  if (mirror && is_android())
+    setup_vendor_dsp(rootfs);
+
   char dev_path[PATH_MAX];
   snprintf(dev_path, sizeof(dev_path), "%s/dev", rootfs);
 
@@ -118,24 +159,17 @@ int setup_dev(const char *rootfs, int hw_access, int gpu_mode, int allow_vts,
       mirror_gpu_nodes(dev_path, staging, unprivileged);
       umount2(staging, MNT_DETACH);
       return r;
-    } else {
-      ds_warn("Failed to mount devtmpfs, falling back to tmpfs");
-      if (domount("none", dev_path, "tmpfs", MS_NOSUID | MS_NOEXEC,
-                  "size=8M,mode=755") < 0)
-        return -1;
     }
-  } else {
-    /* Secure isolated /dev using tmpfs */
-    if (domount("none", dev_path, "tmpfs", MS_NOSUID | MS_NOEXEC,
-                "size=8M,mode=755") < 0)
-      return -1;
+    ds_warn("Failed to mount devtmpfs, falling back to tmpfs");
+  }
 
-    /* --gpu mode: mknod the known GPU nodes into our isolated tmpfs.  GPU
-     * acceleration without exposing the host devtmpfs. */
-    if (gpu_mode) {
-      ds_log("[GPU] --gpu mode: mirroring host GPU nodes into isolated tmpfs");
-      mirror_gpu_nodes(dev_path, NULL, unprivileged);
-    }
+  if (domount("none", dev_path, "tmpfs", MS_NOSUID | MS_NOEXEC,
+              "size=8M,mode=755") < 0)
+    return -1;
+
+  if (mirror) {
+    ds_log("[GPU] Mirroring host GPU nodes into isolated tmpfs");
+    mirror_gpu_nodes(dev_path, NULL, unprivileged);
   }
 
   return create_devices(rootfs, NULL);
