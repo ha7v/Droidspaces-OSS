@@ -114,28 +114,27 @@ int setup_dev(const char *rootfs, int hw_access, int gpu_mode, int allow_vts,
       }
 
       /* Android's devtmpfs lacks the nodes ueventd hand-made in its own
-       * tmpfs /dev (kgsl-3d0, mali0, dri/renderD128). Fill them in. */
+       * tmpfs /dev (kgsl-3d0, mali0, dri/renderD128, hypervisor nodes). Fill
+       * them in. */
       mirror_gpu_nodes(dev_path, staging, unprivileged);
+      if (!unprivileged)
+        mirror_virt_nodes(dev_path, staging);
       umount2(staging, MNT_DETACH);
       return r;
-    } else {
-      ds_warn("Failed to mount devtmpfs, falling back to tmpfs");
-      if (domount("none", dev_path, "tmpfs", MS_NOSUID | MS_NOEXEC,
-                  "size=8M,mode=755") < 0)
-        return -1;
     }
-  } else {
-    /* Secure isolated /dev using tmpfs */
-    if (domount("none", dev_path, "tmpfs", MS_NOSUID | MS_NOEXEC,
-                "size=8M,mode=755") < 0)
-      return -1;
+    ds_warn("Failed to mount devtmpfs, falling back to tmpfs");
+  }
 
-    /* --gpu mode: mknod the known GPU nodes into our isolated tmpfs.  GPU
-     * acceleration without exposing the host devtmpfs. */
-    if (gpu_mode) {
-      ds_log("[GPU] --gpu mode: mirroring host GPU nodes into isolated tmpfs");
-      mirror_gpu_nodes(dev_path, NULL, unprivileged);
-    }
+  /* Secure isolated /dev using tmpfs (or --hw-access fallback) */
+  if (domount("none", dev_path, "tmpfs", MS_NOSUID | MS_NOEXEC,
+              "size=8M,mode=755") < 0)
+    return -1;
+
+  if (hw_access || gpu_mode) {
+    ds_log("[GPU] Mirroring host device nodes into isolated tmpfs");
+    mirror_gpu_nodes(dev_path, NULL, unprivileged);
+    if (hw_access && !unprivileged)
+      mirror_virt_nodes(dev_path, NULL);
   }
 
   return create_devices(rootfs, NULL);

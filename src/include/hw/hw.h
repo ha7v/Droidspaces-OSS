@@ -11,6 +11,7 @@
 /* gpu.c */
 void mirror_gpu_nodes(const char *dev_path, const char *staging,
                       int unprivileged);
+void mirror_virt_nodes(const char *dev_path, const char *staging);
 
 /* hardware.c */
 int setup_hardware_access(struct ds_config *cfg);

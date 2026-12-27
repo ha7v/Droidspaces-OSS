@@ -87,6 +87,24 @@ static const char *android_ipc_devices[] = {
     NULL, /* sentinel */
 };
 
+/* Virtualization nodes are not GPU devices, so --gpu never exposes them. On
+ * Linux hosts --hw-access gets them from devtmpfs; on Android ueventd creates
+ * them in its own tmpfs /dev, so mirror them when --hw-access is active. */
+static const struct {
+  const char *dir;
+  const char *prefix;
+} virt_scan_dirs[] = {
+    {"/dev", "gunyah"},
+    {"/dev", "gh_"},
+    {"/dev", "vhost-"},
+    {NULL, NULL}, /* sentinel */
+};
+
+static const char *virt_static_devices[] = {
+    "/dev/kvm", "/dev/gzvm",    "/dev/qgunyah",
+    "/dev/vsock", "/dev/udmabuf", NULL, /* sentinel */
+};
+
 /*
  * mirror_gpu_node()
  *
@@ -315,4 +333,13 @@ void mirror_gpu_nodes(const char *dev_path, const char *staging,
 
   for (int i = 0; !unprivileged && android_ipc_devices[i] != NULL; i++)
     mirror_gpu_node(android_ipc_devices[i], dev_path, staging);
+}
+
+void mirror_virt_nodes(const char *dev_path, const char *staging) {
+  for (int i = 0; virt_scan_dirs[i].dir != NULL; i++)
+    do_mirror_gpu_dir(virt_scan_dirs[i].dir, virt_scan_dirs[i].prefix, dev_path,
+                      staging, 0);
+
+  for (int i = 0; virt_static_devices[i] != NULL; i++)
+    mirror_gpu_node(virt_static_devices[i], dev_path, staging);
 }
