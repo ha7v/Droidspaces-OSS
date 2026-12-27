@@ -36,7 +36,8 @@ static const struct {
     {"/dev", "video"},       {"/dev/nvidia-caps", NULL},
     {"/dev", "mali"},        {"/dev", "kgsl"},
     {"/dev/dma_heap", NULL}, {"/dev", "fastrpc"},
-    {"/dev", "adsprpc"},     {NULL, NULL}, /* sentinel */
+    {"/dev", "adsprpc"},     {"/dev", "gunyah"},
+    {"/dev", "vhost-"},      {NULL, NULL}, /* sentinel */
 };
 
 /* Static paths: individual nodes that don't fit a directory scan */
@@ -77,6 +78,11 @@ static const char *gpu_static_devices[] = {
 
     /* Async Sync */
     "/dev/sw_sync",
+
+    /* Virtualization and shared buffers */
+    "/dev/kvm",
+    "/dev/gzvm",
+    "/dev/udmabuf",
 
     NULL, /* sentinel */
 };
